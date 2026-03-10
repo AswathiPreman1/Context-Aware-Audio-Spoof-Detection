@@ -1,0 +1,77 @@
+# Virtual Environment
+venv/
+env/
+ENV/
+myenv/
+env*/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Uploaded files
+webapp/static/uploads/*
+!webapp/static/uploads/.gitkeep
+
+# Datasets (too large for git)
+dataset/
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.webm
+
+# Model files
+models/trained_models/*.h5
+!models/trained_models/.gitkeep
+
+# Data folder
+data/
+!data/.gitkeep
+
+# IDE
+.vscode/
+.idea/
+*.code-workspace
+
+# OS files
+Thumbs.db
+Desktop.ini
+.DS_Store
+ehthumbs.db
+
+# Logs
+*.log
+training_log.csv
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environment variables
+.env
+*.env
+
+# Pip files
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Test images
+*.jpg
+*.jpeg
+*.png
+*.bmp
+test_*.jpg
+face_test*.jpg
+
+# Upload directories
+webapp/static/uploads/
+webapp/webapp/static/uploads/
+
+# Backup files
+*.backup
+*.bak
