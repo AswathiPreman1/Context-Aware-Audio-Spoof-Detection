@@ -280,6 +280,64 @@
                 </div>
             </div>
 
+            <!-- Authorized Persons Management Section (Placed after Page 3) -->
+            <div class="auth-section" style="margin-top: 20px; padding: 15px; background: #fff3cd; border-radius: 10px; border: 1px solid #ffc107;">
+                <h3 style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px;">
+                    <i class="fas fa-id-card" style="color: #ffc107;"></i> 
+                    Authorized Persons Management
+                </h3>
+                
+                <!-- Add Person Form -->
+                <div class="add-person-form" style="margin-bottom: 20px;">
+                    <h4>Add New Authorized Person</h4>
+                    <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+                        <input type="text" id="personName" placeholder="Enter name" style="flex: 2; padding: 8px; border-radius: 5px; border: 1px solid #ccc;">
+                        <input type="email" id="personEmail" placeholder="Email (optional)" style="flex: 2; padding: 8px; border-radius: 5px; border: 1px solid #ccc;">
+                    </div>
+                    
+                    <div class="camera-controls" style="display: flex; gap: 10px; margin-bottom: 10px;">
+                        <button class="record-btn" id="openAuthCameraBtn" onclick="openAuthCamera()" style="flex: 1; background: linear-gradient(45deg, #ffc107, #fd7e14);">
+                            <i class="fas fa-camera"></i> Open Camera
+                        </button>
+                        <button class="record-btn stop" id="captureAuthBtn" onclick="captureAuthFace()" disabled style="flex: 1;">
+                            <i class="fas fa-user-plus"></i> Capture & Add
+                        </button>
+                    </div>
+                    
+                    <div class="camera-preview" id="authCameraPreview" style="display: none; margin-bottom: 10px;">
+                        <video id="authVideo" width="100%" height="auto" autoplay style="border-radius: 10px; border: 2px solid #ffc107;"></video>
+                        <canvas id="authCanvas" style="display: none;"></canvas>
+                    </div>
+                </div>
+                
+                <!-- Authorized Persons List -->
+                <div class="persons-list">
+                    <h4>Authorized Persons</h4>
+                    <div id="personsList" style="max-height: 200px; overflow-y: auto;">
+                        <p style="color: #666;">Loading...</p>
+                    </div>
+                </div>
+                
+                <!-- Verification Section -->
+                <div class="verify-section" style="margin-top: 20px;">
+                    <h4>Verify Identity</h4>
+                    <div class="camera-controls" style="display: flex; gap: 10px; margin-bottom: 10px;">
+                        <button class="record-btn" id="openVerifyCameraBtn" onclick="openVerifyCamera()" style="flex: 1; background: linear-gradient(45deg, #28a745, #20c997);">
+                            <i class="fas fa-camera"></i> Open Camera
+                        </button>
+                        <button class="record-btn stop" id="captureVerifyBtn" onclick="captureVerifyFace()" disabled style="flex: 1;">
+                            <i class="fas fa-check-circle"></i> Verify
+                        </button>
+                    </div>
+                    
+                    <div class="camera-preview" id="verifyCameraPreview" style="display: none; margin-bottom: 10px;">
+                        <video id="verifyVideo" width="100%" height="auto" autoplay style="border-radius: 10px; border: 2px solid #28a745;"></video>
+                        <canvas id="verifyCanvas" style="display: none;"></canvas>
+                    </div>
+                    
+                    <div class="verification-result" id="verificationResult" style="display: none; padding: 10px; border-radius: 5px;"></div>
+                </div>
+            </div>
         </main>
 
         <!-- Footer -->

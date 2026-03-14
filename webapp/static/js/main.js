@@ -59,6 +59,23 @@ document.addEventListener('DOMContentLoaded', function() {
     const checkFace = document.getElementById('checkFace');
     const checkObjects = document.getElementById('checkObjects');
 
+    // Authorized persons elements
+    const authVideo = document.getElementById('authVideo');
+    const authCanvas = document.getElementById('authCanvas');
+    const authCameraPreview = document.getElementById('authCameraPreview');
+    const openAuthCameraBtn = document.getElementById('openAuthCameraBtn');
+    const captureAuthBtn = document.getElementById('captureAuthBtn');
+    const personName = document.getElementById('personName');
+    const personEmail = document.getElementById('personEmail');
+    const personsList = document.getElementById('personsList');
+    
+    const verifyVideo = document.getElementById('verifyVideo');
+    const verifyCanvas = document.getElementById('verifyCanvas');
+    const verifyCameraPreview = document.getElementById('verifyCameraPreview');
+    const openVerifyCameraBtn = document.getElementById('openVerifyCameraBtn');
+    const captureVerifyBtn = document.getElementById('captureVerifyBtn');
+    const verificationResult = document.getElementById('verificationResult');
+
     // Results elements
     const voiceResult = document.getElementById('voiceResult');
     const voiceConfidence = document.getElementById('voiceConfidence');
@@ -96,6 +113,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // Camera variables
     let cameraStream = null;
+
+    // ============ AUTHORIZED PERSONS VARIABLES ============
+    let authVideoStream = null;
+    let verifyVideoStream = null;
 
     // ============ PAGE NAVIGATION ============
     function goToPage(pageNum) {
@@ -576,6 +597,243 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     }
 
+    // ============ AUTHORIZED PERSONS FUNCTIONS ============
+
+    // Load authorized persons list
+    async function loadAuthorizedPersons() {
+        try {
+            const response = await fetch('/auth/persons');
+            const data = await response.json();
+            
+            if (data.success) {
+                displayPersonsList(data.persons);
+            }
+        } catch (error) {
+            console.error('Error loading persons:', error);
+        }
+    }
+
+    function displayPersonsList(persons) {
+        if (!personsList) return;
+        
+        if (persons.length === 0) {
+            personsList.innerHTML = '<p style="color: #666;">No authorized persons added yet</p>';
+            return;
+        }
+        
+        let html = '';
+        persons.forEach(person => {
+            html += `
+                <div class="person-item">
+                    <div>
+                        <strong>${person.name}</strong><br>
+                        <small>Added: ${person.added_date}</small>
+                    </div>
+                    <button onclick="removePerson('${person.id}')">
+                        <i class="fas fa-trash"></i> Remove
+                    </button>
+                </div>
+            `;
+        });
+        
+        personsList.innerHTML = html;
+    }
+
+    window.openAuthCamera = async function() {
+        try {
+            authVideoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+            if (authVideo) {
+                authVideo.srcObject = authVideoStream;
+                authCameraPreview.style.display = 'block';
+                openAuthCameraBtn.disabled = true;
+                captureAuthBtn.disabled = false;
+            }
+        } catch (err) {
+            alert('Error accessing camera: ' + err.message);
+        }
+    };
+
+    window.captureAuthFace = function() {
+        if (!authVideo) return;
+        
+        const canvas = authCanvas;
+        const context = canvas.getContext('2d');
+        
+        canvas.width = authVideo.videoWidth;
+        canvas.height = authVideo.videoHeight;
+        context.drawImage(authVideo, 0, 0, canvas.width, canvas.height);
+        
+        canvas.toBlob(function(blob) {
+            addAuthorizedPerson(blob);
+        }, 'image/jpeg', 0.95);
+        
+        if (authVideoStream) {
+            authVideoStream.getTracks().forEach(track => track.stop());
+            authCameraPreview.style.display = 'none';
+            openAuthCameraBtn.disabled = false;
+            captureAuthBtn.disabled = true;
+        }
+    };
+
+    async function addAuthorizedPerson(blob) {
+        const name = personName?.value;
+        const email = personEmail?.value;
+        
+        if (!name) {
+            alert('Please enter a name');
+            return;
+        }
+        
+        const formData = new FormData();
+        formData.append('image', blob, 'face.jpg');
+        formData.append('name', name);
+        formData.append('email', email || '');
+        
+        try {
+            const response = await fetch('/auth/persons', {
+                method: 'POST',
+                body: formData
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                alert(`✅ ${data.message}`);
+                if (personName) personName.value = '';
+                if (personEmail) personEmail.value = '';
+                loadAuthorizedPersons();
+            } else {
+                alert('Error: ' + (data.error || 'Unknown error'));
+            }
+        } catch (error) {
+            alert('Error adding person');
+        }
+    }
+
+    window.removePerson = async function(personId) {
+        if (!confirm('Are you sure you want to remove this person?')) return;
+        
+        try {
+            const response = await fetch(`/auth/persons/${personId}`, {
+                method: 'DELETE'
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                alert('Person removed successfully');
+                loadAuthorizedPersons();
+            }
+        } catch (error) {
+            alert('Error removing person');
+        }
+    };
+
+    window.openVerifyCamera = async function() {
+        try {
+            verifyVideoStream = await navigator.mediaDevices.getUserMedia({ video: true });
+            if (verifyVideo) {
+                verifyVideo.srcObject = verifyVideoStream;
+                verifyCameraPreview.style.display = 'block';
+                openVerifyCameraBtn.disabled = true;
+                captureVerifyBtn.disabled = false;
+            }
+        } catch (err) {
+            alert('Error accessing camera: ' + err.message);
+        }
+    };
+
+    window.captureVerifyFace = function() {
+        if (!verifyVideo) return;
+        
+        const canvas = verifyCanvas;
+        const context = canvas.getContext('2d');
+        
+        canvas.width = verifyVideo.videoWidth;
+        canvas.height = verifyVideo.videoHeight;
+        context.drawImage(verifyVideo, 0, 0, canvas.width, canvas.height);
+        
+        canvas.toBlob(function(blob) {
+            verifyFaceAgainstDatabase(blob);
+        }, 'image/jpeg', 0.95);
+        
+        if (verifyVideoStream) {
+            verifyVideoStream.getTracks().forEach(track => track.stop());
+            verifyCameraPreview.style.display = 'none';
+            openVerifyCameraBtn.disabled = false;
+            captureVerifyBtn.disabled = true;
+        }
+    };
+
+    async function verifyFaceAgainstDatabase(blob) {
+        const formData = new FormData();
+        formData.append('image', blob, 'verify.jpg');
+        
+        if (!verificationResult) return;
+        
+        verificationResult.style.display = 'block';
+        verificationResult.innerHTML = '<p style="color: #666;">Verifying...</p>';
+        
+        try {
+            const response = await fetch('/auth/verify-authorized', {
+                method: 'POST',
+                body: formData
+            });
+            
+            const data = await response.json();
+            
+            if (data.verified) {
+                verificationResult.innerHTML = `
+                    <div style="background: #d4edda; color: #155724; padding: 10px; border-radius: 5px;">
+                        <strong>✅ Verified!</strong><br>
+                        Welcome, ${data.person_name}!<br>
+                        Confidence: ${data.confidence.toFixed(1)}%
+                    </div>
+                `;
+                
+                // Update face result on page 3 if exists
+                if (faceResult) {
+                    faceResult.textContent = `✅ Authorized: ${data.person_name}`;
+                    faceResult.style.color = '#4cc9f0';
+                }
+            } else if (data.face_detected) {
+                if (data.confidence) {
+                    verificationResult.innerHTML = `
+                        <div style="background: #fff3cd; color: #856404; padding: 10px; border-radius: 5px;">
+                            <strong>⚠️ Not Authorized</strong><br>
+                            Face detected but confidence too low (${data.confidence.toFixed(1)}%)<br>
+                            ${data.message || 'Please try again with better lighting.'}
+                        </div>
+                    `;
+                } else {
+                    verificationResult.innerHTML = `
+                        <div style="background: #fff3cd; color: #856404; padding: 10px; border-radius: 5px;">
+                            <strong>⚠️ Not Authorized</strong><br>
+                            Face detected but not in authorized list.
+                        </div>
+                    `;
+                }
+                if (faceResult) {
+                    faceResult.textContent = '❌ Unauthorized Face';
+                    faceResult.style.color = '#f94144';
+                }
+            } else {
+                verificationResult.innerHTML = `
+                    <div style="background: #f8d7da; color: #721c24; padding: 10px; border-radius: 5px;">
+                        <strong>❌ No Face Detected</strong><br>
+                        Please position your face clearly.
+                    </div>
+                `;
+                if (faceResult) {
+                    faceResult.textContent = '❌ No Face Detected';
+                    faceResult.style.color = '#f94144';
+                }
+            }
+        } catch (error) {
+            verificationResult.innerHTML = `<p style="color: #dc3545;">Error during verification</p>`;
+        }
+    }
+
     // ============ RESULT DISPLAY FUNCTIONS ============
     function displayAudioResult(data) {
         if (voiceResult) {
@@ -734,6 +992,9 @@ document.addEventListener('DOMContentLoaded', function() {
         stopRecording: typeof window.stopRecording === 'function',
         playRecording: typeof window.playRecording === 'function'
     });
+
+    // ============ LOAD AUTHORIZED PERSONS ============
+    loadAuthorizedPersons();
 
     // ============ INITIALIZE ============
     console.log('🎧 VoiceSecure initialized');
