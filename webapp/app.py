@@ -1,4 +1,3 @@
-# webapp/app.py
 from flask import Flask, render_template, request, jsonify
 from flask import send_from_directory
 import os
@@ -14,7 +13,7 @@ sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # ============ Import Models ============
 from models.object_detector import ObjectDetector
 from models.face_verification import FaceVerifier
-from models.authorized_persons import AuthorizedPersonDB  # NEW IMPORT
+from models.authorized_persons import AuthorizedPersonDB
 import cv2
 import base64
 
@@ -381,9 +380,9 @@ def detect_objects():
         return jsonify({'error': 'No selected file'}), 400
     
     try:
-        # Save image temporarily
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        filename = f"{timestamp}_{file.filename}"
+        # Save image with unique prefix to avoid conflicts
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+        filename = f"obj_{timestamp}_{file.filename}"
         filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
         file.save(filepath)
         
@@ -419,9 +418,9 @@ def verify_face():
         return jsonify({'error': 'No selected file'}), 400
     
     try:
-        # Save image temporarily
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        filename = f"{timestamp}_{file.filename}"
+        # Save image with unique prefix to avoid conflicts
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
+        filename = f"face_{timestamp}_{file.filename}"
         filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
         file.save(filepath)
         
@@ -471,7 +470,7 @@ def add_person():
     
     try:
         # Save uploaded image temporarily
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
         filename = f"temp_{timestamp}_{file.filename}"
         filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
         file.save(filepath)
@@ -512,7 +511,7 @@ def verify_authorized_face():
     
     try:
         # Save captured image
-        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        timestamp = datetime.now().strftime('%Y%m%d_%H%M%S_%f')
         filename = f"verify_{timestamp}_{file.filename}"
         filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
         file.save(filepath)

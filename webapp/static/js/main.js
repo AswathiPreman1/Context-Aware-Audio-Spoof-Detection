@@ -1,4 +1,3 @@
-// webapp/static/js/main.js
 document.addEventListener('DOMContentLoaded', function() {
     // ============ STATE MANAGEMENT ============
     let appState = {
@@ -7,6 +6,7 @@ document.addEventListener('DOMContentLoaded', function() {
         capturedImage: null,
         faceResult: null,
         objectResult: null,
+        identityResult: null,
         audioFile: null,
         recordedBlob: null
     };
@@ -47,7 +47,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const recordPreview = document.getElementById('recordPreview');
     const recordDuration = document.getElementById('recordDuration');
 
-    // Camera elements
+    // Camera elements (Page 2)
     const openCameraBtn = document.getElementById('openCameraBtn');
     const captureBtn = document.getElementById('captureBtn');
     const cameraFeed = document.getElementById('cameraFeed');
@@ -58,8 +58,20 @@ document.addEventListener('DOMContentLoaded', function() {
     const analyzeImageBtn = document.getElementById('analyzeImageBtn');
     const checkFace = document.getElementById('checkFace');
     const checkObjects = document.getElementById('checkObjects');
+    const checkIdentity = document.getElementById('checkIdentity');
 
-    // Authorized persons elements
+    // Progress elements
+    const analysisProgress = document.getElementById('analysisProgress');
+    const previewResults = document.getElementById('previewResults');
+    const progressFace = document.getElementById('progressFace');
+    const progressObjects = document.getElementById('progressObjects');
+    const progressIdentity = document.getElementById('progressIdentity');
+    const previewFaceBadge = document.getElementById('previewFaceBadge');
+    const previewObjectsBadge = document.getElementById('previewObjectsBadge');
+    const previewIdentityBadge = document.getElementById('previewIdentityBadge');
+    const proceedBtn = document.getElementById('proceedToStep3Btn');
+
+    // Authorized persons elements (Admin section)
     const authVideo = document.getElementById('authVideo');
     const authCanvas = document.getElementById('authCanvas');
     const authCameraPreview = document.getElementById('authCameraPreview');
@@ -76,7 +88,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const captureVerifyBtn = document.getElementById('captureVerifyBtn');
     const verificationResult = document.getElementById('verificationResult');
 
-    // Results elements
+    // Results elements (Page 3)
     const voiceResult = document.getElementById('voiceResult');
     const voiceConfidence = document.getElementById('voiceConfidence');
     const attackBadge = document.getElementById('attackBadge');
@@ -85,9 +97,10 @@ document.addEventListener('DOMContentLoaded', function() {
     const objectResult = document.getElementById('objectResult');
     const objectList = document.getElementById('objectList');
     const highRiskAlert = document.getElementById('highRiskAlert');
+    const identityResult = document.getElementById('identityResult');
+    const identityConfidence = document.getElementById('identityConfidence');
     const resultImage = document.getElementById('resultImage');
     const imagePreviewContainer = document.getElementById('imagePreviewContainer');
-    const authenticateCheck = document.getElementById('authenticateCheck');
     const authenticateBtn = document.getElementById('authenticateBtn');
     const decisionCard = document.getElementById('decisionCard');
     const decisionIcon = document.getElementById('decisionIcon');
@@ -114,29 +127,208 @@ document.addEventListener('DOMContentLoaded', function() {
     // Camera variables
     let cameraStream = null;
 
-    // ============ AUTHORIZED PERSONS VARIABLES ============
+    // Admin camera variables
     let authVideoStream = null;
     let verifyVideoStream = null;
 
+    // ============ AUTHENTICATION LOGS ============
+    let authLogs = [];
+
+    // Function to add authentication log
+    function addAuthenticationLog(result, decision, isAutomatic = false) {
+        // Determine user name from various sources
+        let userName = 'Unknown';
+        if (result.identityResult?.person_name) {
+            userName = result.identityResult.person_name;
+        } else if (result.audioResult?.result === 'SPOOFED') {
+            userName = 'SPOOFED_ATTEMPT';
+        } else if (result.faceResult?.face_detected) {
+            userName = 'Unknown User';
+        }
+        
+        // Format voice confidence
+        let voiceConfidence = 'N/A';
+        if (result.audioResult?.confidence) {
+            voiceConfidence = (result.audioResult.confidence * 100).toFixed(1) + '%';
+        }
+        
+        // Format identity confidence
+        let identityConfidence = 'N/A';
+        if (result.identityResult?.confidence) {
+            identityConfidence = result.identityResult.confidence.toFixed(1) + '%';
+        }
+        
+        // Determine statuses based on voice spoofed state
+        const isVoiceSpoofed = result.audioResult?.result === 'SPOOFED';
+        
+        let faceStatus = 'Not Detected';
+        if (isVoiceSpoofed) {
+            faceStatus = 'Skipped';
+        } else if (result.faceResult?.face_detected) {
+            faceStatus = 'Detected';
+        }
+        
+        let objectsStatus = 'Safe';
+        if (isVoiceSpoofed) {
+            objectsStatus = 'Skipped';
+        } else if (result.objectResult?.high_risk_detected) {
+            objectsStatus = 'Risky';
+        }
+        
+        let identityStatus = 'Failed';
+        if (isVoiceSpoofed) {
+            identityStatus = 'Skipped';
+        } else if (result.identityResult?.verified) {
+            identityStatus = 'Verified';
+        }
+        
+        const log = {
+            timestamp: new Date().toLocaleString(),
+            user: userName,
+            voiceStatus: result.audioResult?.result || 'N/A',
+            voiceConfidence: voiceConfidence,
+            attackType: result.audioResult?.attack_description || 'None',
+            faceStatus: faceStatus,
+            objectsStatus: objectsStatus,
+            objectsCount: result.objectResult?.count || 0,
+            identityStatus: identityStatus,
+            identityConfidence: identityConfidence,
+            finalDecision: decision,
+            isAutomatic: isAutomatic
+        };
+        
+        authLogs.unshift(log);
+        if (authLogs.length > 50) authLogs.pop();
+        
+        // Always update logs if dashboard is open
+        if (document.getElementById('adminDashboard') && 
+            document.getElementById('adminDashboard').style.display === 'block') {
+            displayAuthLogs();
+        }
+        
+        console.log('📝 Authentication log added:', log);
+        
+        // Show alert to admin if it's a spoofed attempt
+        if (result.audioResult?.result === 'SPOOFED' && 
+            document.getElementById('adminDashboard').style.display === 'block') {
+            showAdminAlert('⚠️ SPOOFED VOICE DETECTED!', 
+                          `Attack Type: ${result.audioResult.attack_description || 'Unknown'}`);
+        }
+    }
+
+    // Function to show admin alert
+    function showAdminAlert(title, message) {
+        const alertDiv = document.createElement('div');
+        alertDiv.style.cssText = `
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(220, 53, 69, 0.95);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            border-left: 5px solid #ffc107;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            z-index: 9999;
+            max-width: 350px;
+            animation: slideIn 0.3s ease;
+        `;
+        alertDiv.innerHTML = `
+            <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 10px;">
+                <i class="fas fa-exclamation-triangle" style="color: #ffc107; font-size: 24px;"></i>
+                <strong style="font-size: 16px;">${title}</strong>
+            </div>
+            <p style="margin: 5px 0; font-size: 14px;">${message}</p>
+            <p style="margin: 5px 0; font-size: 12px; color: #ffc107;">Time: ${new Date().toLocaleString()}</p>
+            <button onclick="this.parentElement.remove()" style="background: rgba(255,255,255,0.2); border: none; color: white; padding: 5px 10px; border-radius: 5px; margin-top: 10px; cursor: pointer;">Dismiss</button>
+        `;
+        document.body.appendChild(alertDiv);
+        
+        // Auto-remove after 10 seconds
+        setTimeout(() => {
+            if (alertDiv.parentElement) alertDiv.remove();
+        }, 10000);
+    }
+
+    // Function to display authentication logs
+    function displayAuthLogs() {
+        const tbody = document.getElementById('logsBody');
+        if (!tbody) return;
+        
+        if (authLogs.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="8" style="text-align: center; color: #adb5bd; padding: 40px;">
+                        <i class="fas fa-info-circle"></i> No authentication logs yet
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+        
+        let html = '';
+        authLogs.forEach(log => {
+            const decisionClass = log.finalDecision === 'GRANTED' ? 'granted-badge' : 'denied-badge';
+            const voiceClass = log.voiceStatus === 'REAL' ? 'text-success' : 'text-danger';
+            
+            // Add threat indicator for spoofed attempts
+            const threatIcon = (log.attackType !== 'None' && log.attackType !== 'GENUINE HUMAN VOICE') ? 
+                '<i class="fas fa-exclamation-triangle" style="color: #ffc107; margin-left: 5px;" title="Threat Detected"></i>' : '';
+            
+            // Format attack type display
+            let attackDisplay = '';
+            if (log.attackType !== 'None' && log.attackType !== 'GENUINE HUMAN VOICE') {
+                attackDisplay = `<br><small style="color: #f72585; font-weight: bold;">${log.attackType}</small>`;
+            }
+            
+            // Add auto-logged indicator
+            const autoLogged = log.isAutomatic ? 
+                '<br><small style="color: #ffc107;">(Auto-logged)</small>' : '';
+            
+            html += `
+                <tr>
+                    <td>${log.timestamp}</td>
+                    <td>
+                        <strong>${log.user}</strong>
+                        ${autoLogged}
+                    </td>
+                    <td>
+                        <span class="${voiceClass}">${log.voiceStatus}</span> ${threatIcon}
+                        ${attackDisplay}
+                        <br><small>${log.voiceConfidence}</small>
+                    </td>
+                    <td>${log.faceStatus}</td>
+                    <td>
+                        ${log.objectsStatus}
+                        ${log.objectsCount > 0 ? `<br><small>${log.objectsCount} objects</small>` : ''}
+                    </td>
+                    <td>
+                        ${log.identityStatus}
+                        ${log.identityConfidence !== 'N/A' ? `<br><small>${log.identityConfidence}</small>` : ''}
+                    </td>
+                    <td><span class="${decisionClass}">${log.finalDecision}</span></td>
+                </tr>
+            `;
+        });
+        
+        tbody.innerHTML = html;
+    }
+
     // ============ PAGE NAVIGATION ============
     function goToPage(pageNum) {
-        // Hide all pages
         Object.values(pages).forEach(p => p.classList.remove('active'));
         Object.values(steps).forEach(s => s.classList.remove('active'));
         
-        // Show selected page
         pages[pageNum].classList.add('active');
         steps[pageNum].classList.add('active');
         appState.currentPage = pageNum;
 
-        // Auto-stop camera when leaving page 2
         if (pageNum !== 2 && cameraStream) {
             stopCamera();
         }
     }
 
     // ============ AUDIO FUNCTIONS ============
-    // Tab switching
     if (audioUploadTab) {
         audioUploadTab.addEventListener('click', () => {
             audioUploadTab.classList.add('active');
@@ -155,7 +347,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    // Upload area
     if (uploadArea) {
         uploadArea.addEventListener('click', () => fileInput.click());
 
@@ -203,13 +394,10 @@ document.addEventListener('DOMContentLoaded', function() {
         analyzeAudioBtn.disabled = false;
     }
 
-    // ============ UPDATED RECORDING FUNCTIONS ============
+    // ============ RECORDING FUNCTIONS ============
     window.startRecording = async function() {
         try {
-            console.log("🎤 Start Recording button clicked");
-            
             stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-            console.log("✅ Microphone access granted");
             
             audioContext = new (window.AudioContext || window.webkitAudioContext)();
             await audioContext.resume();
@@ -227,15 +415,11 @@ document.addEventListener('DOMContentLoaded', function() {
             mediaRecorder.ondataavailable = (event) => {
                 if (event.data.size > 0) {
                     audioChunks.push(event.data);
-                    console.log(`📦 Received chunk: ${event.data.size} bytes`);
                 }
             };
             
             mediaRecorder.onstop = async () => {
-                console.log("⏹️ Recording stopped");
-                
                 const webmBlob = new Blob(audioChunks, { type: 'audio/webm' });
-                console.log(`📊 WebM size: ${webmBlob.size} bytes`);
                 
                 if (webmBlob.size < 1000) {
                     alert("Recording too short. Please record at least 1 second.");
@@ -253,13 +437,10 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (source) source.disconnect();
                 if (audioContext) await audioContext.close();
                 if (stream) stream.getTracks().forEach(track => track.stop());
-                
-                console.log("✅ Recording processed");
             };
             
             mediaRecorder.start();
             recordingStartTime = Date.now();
-            console.log("🔴 Recording started");
             
             startRecordBtn.disabled = true;
             stopRecordBtn.disabled = false;
@@ -272,13 +453,11 @@ document.addEventListener('DOMContentLoaded', function() {
             }, 1000);
             
         } catch (err) {
-            console.error("❌ Recording error:", err);
             alert('Error accessing microphone: ' + err.message);
         }
     };
 
     window.stopRecording = function() {
-        console.log("⏹️ Stop Recording button clicked");
         if (mediaRecorder && mediaRecorder.state !== 'inactive') {
             mediaRecorder.stop();
             clearInterval(recordingInterval);
@@ -292,7 +471,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
     window.playRecording = function() {
         if (appState.recordedBlob) {
-            console.log(`🔊 Playing recording: ${appState.recordedBlob.size} bytes`);
             const url = URL.createObjectURL(appState.recordedBlob);
             if (audioPlayer) audioPlayer.pause();
             audioPlayer = new Audio(url);
@@ -360,55 +538,78 @@ document.addEventListener('DOMContentLoaded', function() {
         formData.append('audio', file);
 
         try {
-            console.log("📤 Uploading audio for analysis...");
             const response = await fetch('/upload', {
                 method: 'POST',
                 body: formData
             });
 
             const data = await response.json();
-            console.log("📥 Response:", data);
             
             if (data.success) {
                 appState.audioResult = data;
                 currentAudioUrl = `/uploads/${data.filename}`;
                 
-                if (data.result === 'REAL') {
-                    goToPage(2);
-                } else {
+                if (data.result === 'SPOOFED') {
+                    // Clear any previous image results
+                    appState.capturedImage = null;
+                    appState.faceResult = null;
+                    appState.objectResult = null;
+                    appState.identityResult = null;
+                    
+                    // Update UI to show spoofed result
                     displayAudioResult(data);
+                    
+                    // Set other results to show SKIPPED
+                    if (faceResult) {
+                        faceResult.textContent = '⏭️ SKIPPED (Voice Spoofed)';
+                        faceResult.style.color = '#adb5bd';
+                    }
+                    if (objectResult) {
+                        objectResult.textContent = '⏭️ SKIPPED (Voice Spoofed)';
+                        objectResult.style.color = '#adb5bd';
+                    }
+                    if (identityResult) {
+                        identityResult.textContent = '⏭️ SKIPPED (Voice Spoofed)';
+                        identityResult.style.color = '#adb5bd';
+                    }
+                    if (faceDetails) faceDetails.textContent = '';
+                    if (objectList) objectList.innerHTML = '';
+                    if (identityConfidence) identityConfidence.textContent = '';
+                    if (highRiskAlert) highRiskAlert.style.display = 'none';
+                    if (imagePreviewContainer) imagePreviewContainer.style.display = 'none';
+                    
+                    // Add to logs automatically for spoofed attempt
+                    addAuthenticationLog(appState, 'DENIED (SPOOFED)', true);
+                    
                     goToPage(3);
-                    if (authenticateCheck) authenticateCheck.disabled = true;
+                    
+                } else {
+                    // Voice is REAL, proceed to image capture
+                    goToPage(2);
                 }
             } else {
                 alert('Analysis failed: ' + (data.error || 'Unknown error'));
             }
         } catch (error) {
-            console.error('❌ Upload error:', error);
             alert('Error analyzing audio');
         } finally {
             audioLoading.style.display = 'none';
         }
     }
 
-    // ============ FIXED ANALYZE RECORDING FUNCTION ============
     async function analyzeRecording() {
         if (!appState.recordedBlob) {
             alert('No recording available');
             return;
         }
         
-        console.log("📤 Analyzing recording...");
         audioLoading.style.display = 'flex';
         
         try {
-            // Convert WebM to WAV
             const arrayBuffer = await appState.recordedBlob.arrayBuffer();
             const audioContext = new (window.AudioContext || window.webkitAudioContext)();
             const audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
             const wavBlob = audioBufferToWav(audioBuffer);
-            
-            console.log(`✅ Converted to WAV: ${wavBlob.size} bytes`);
             
             const formData = new FormData();
             formData.append('audio', wavBlob, 'recording.wav');
@@ -419,7 +620,6 @@ document.addEventListener('DOMContentLoaded', function() {
             });
 
             const data = await response.json();
-            console.log("📥 Response:", data);
             
             if (data.success) {
                 appState.audioResult = data;
@@ -428,22 +628,48 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (data.result === 'REAL') {
                     goToPage(2);
                 } else {
+                    // Clear any previous image results
+                    appState.capturedImage = null;
+                    appState.faceResult = null;
+                    appState.objectResult = null;
+                    appState.identityResult = null;
+                    
                     displayAudioResult(data);
+                    
+                    // Set other results to show SKIPPED
+                    if (faceResult) {
+                        faceResult.textContent = '⏭️ SKIPPED (Voice Spoofed)';
+                        faceResult.style.color = '#adb5bd';
+                    }
+                    if (objectResult) {
+                        objectResult.textContent = '⏭️ SKIPPED (Voice Spoofed)';
+                        objectResult.style.color = '#adb5bd';
+                    }
+                    if (identityResult) {
+                        identityResult.textContent = '⏭️ SKIPPED (Voice Spoofed)';
+                        identityResult.style.color = '#adb5bd';
+                    }
+                    if (faceDetails) faceDetails.textContent = '';
+                    if (objectList) objectList.innerHTML = '';
+                    if (identityConfidence) identityConfidence.textContent = '';
+                    if (highRiskAlert) highRiskAlert.style.display = 'none';
+                    if (imagePreviewContainer) imagePreviewContainer.style.display = 'none';
+                    
+                    // Add to logs automatically for spoofed attempt
+                    addAuthenticationLog(appState, 'DENIED (SPOOFED)', true);
+                    
                     goToPage(3);
-                    if (authenticateCheck) authenticateCheck.disabled = true;
                 }
             } else {
                 alert('Analysis failed: ' + (data.error || 'Unknown error'));
             }
         } catch (error) {
-            console.error('❌ Conversion error:', error);
             alert('Error processing recording: ' + error.message);
         } finally {
             audioLoading.style.display = 'none';
         }
     }
 
-    // Helper function to convert AudioBuffer to WAV
     function audioBufferToWav(buffer) {
         const numChannels = buffer.numberOfChannels;
         const sampleRate = buffer.sampleRate;
@@ -557,49 +783,142 @@ document.addEventListener('DOMContentLoaded', function() {
         openCamera();
     };
 
+    // ============ COMBINED ANALYZE IMAGE FUNCTION ============
     async function analyzeImage() {
-        if (!appState.capturedImage) return;
+        if (!appState.capturedImage) {
+            alert('No image captured');
+            return;
+        }
         
         imageLoading.style.display = 'flex';
+        analysisProgress.style.display = 'block';
+        previewResults.style.display = 'flex';
         
-        const formData = new FormData();
-        formData.append('image', appState.capturedImage, 'capture.jpg');
-
+        // Reset previous results
+        appState.faceResult = null;
+        appState.objectResult = null;
+        appState.identityResult = null;
+        
+        // Reset progress indicators
+        progressFace.className = 'progress-step';
+        progressObjects.className = 'progress-step';
+        progressIdentity.className = 'progress-step';
+        
+        // Update preview badges
+        previewFaceBadge.innerHTML = '⏳ Face: Processing...';
+        previewObjectsBadge.innerHTML = '⏳ Objects: Processing...';
+        previewIdentityBadge.innerHTML = '⏳ Identity: Processing...';
+        
         try {
+            const promises = [];
+            
+            // Run face verification if checked
             if (checkFace && checkFace.checked) {
-                console.log("🔍 Running face verification...");
-                const faceResponse = await fetch('/verify-face', {
-                    method: 'POST',
-                    body: formData
-                });
-                appState.faceResult = await faceResponse.json();
-                console.log("Face result:", appState.faceResult);
+                progressFace.classList.add('active');
+                
+                const faceFormData = new FormData();
+                faceFormData.append('image', appState.capturedImage, 'face_capture.jpg');
+                
+                promises.push(
+                    fetch('/verify-face', { method: 'POST', body: faceFormData })
+                    .then(res => res.json())
+                    .then(data => {
+                        appState.faceResult = data;
+                        progressFace.classList.remove('active');
+                        progressFace.classList.add('completed');
+                        if (data.face_detected) {
+                            previewFaceBadge.innerHTML = '✅ Face: Detected';
+                        } else {
+                            previewFaceBadge.innerHTML = '❌ Face: Not Detected';
+                        }
+                    })
+                    .catch(err => {
+                        appState.faceResult = { error: err.message, face_detected: false };
+                        previewFaceBadge.innerHTML = '❌ Face: Error';
+                    })
+                );
             }
 
+            // Run object detection if checked
             if (checkObjects && checkObjects.checked) {
-                console.log("🔍 Running object detection...");
-                const objectResponse = await fetch('/detect-objects', {
-                    method: 'POST',
-                    body: formData
-                });
-                appState.objectResult = await objectResponse.json();
-                console.log("Object result:", appState.objectResult);
+                progressObjects.classList.add('active');
+                
+                const objectFormData = new FormData();
+                objectFormData.append('image', appState.capturedImage, 'object_capture.jpg');
+                
+                promises.push(
+                    fetch('/detect-objects', { method: 'POST', body: objectFormData })
+                    .then(res => res.json())
+                    .then(data => {
+                        appState.objectResult = data;
+                        progressObjects.classList.remove('active');
+                        progressObjects.classList.add('completed');
+                        if (data.detections?.length > 0) {
+                            previewObjectsBadge.innerHTML = `⚠️ Objects: ${data.count} found`;
+                        } else {
+                            previewObjectsBadge.innerHTML = '✅ Objects: None';
+                        }
+                    })
+                    .catch(err => {
+                        appState.objectResult = { error: err.message, detections: [] };
+                        previewObjectsBadge.innerHTML = '❌ Objects: Error';
+                    })
+                );
             }
 
-            displayAllResults();
-            goToPage(3);
+            // Run identity verification if checked
+            if (checkIdentity && checkIdentity.checked) {
+                progressIdentity.classList.add('active');
+                
+                const identityFormData = new FormData();
+                identityFormData.append('image', appState.capturedImage, 'identity_capture.jpg');
+                
+                promises.push(
+                    fetch('/auth/verify-authorized', { method: 'POST', body: identityFormData })
+                    .then(res => res.json())
+                    .then(data => {
+                        appState.identityResult = data;
+                        progressIdentity.classList.remove('active');
+                        progressIdentity.classList.add('completed');
+                        if (data.verified) {
+                            previewIdentityBadge.innerHTML = `✅ Identity: ${data.person_name}`;
+                        } else if (data.face_detected) {
+                            previewIdentityBadge.innerHTML = '❌ Identity: Not Authorized';
+                        } else {
+                            previewIdentityBadge.innerHTML = '❌ Identity: No Face';
+                        }
+                    })
+                    .catch(err => {
+                        appState.identityResult = { verified: false, face_detected: false };
+                        previewIdentityBadge.innerHTML = '❌ Identity: Error';
+                    })
+                );
+            }
 
-        } catch (error) {
-            console.error("❌ Analysis error:", error);
-            alert('Error analyzing image: ' + error.message);
-        } finally {
+            // Wait for all selected analyses
+            if (promises.length > 0) {
+                await Promise.all(promises);
+            }
+
+            // Hide progress, show proceed button
+            analysisProgress.style.display = 'none';
             imageLoading.style.display = 'none';
+            proceedBtn.style.display = 'flex';
+            
+        } catch (error) {
+            alert('Error analyzing image: ' + error.message);
+            imageLoading.style.display = 'none';
+            analysisProgress.style.display = 'none';
         }
     }
 
-    // ============ AUTHORIZED PERSONS FUNCTIONS ============
+    // ============ PROCEED TO STEP 3 ============
+    window.proceedToStep3 = function() {
+        displayAllResults();
+        goToPage(3);
+    }
 
-    // Load authorized persons list
+    // ============ AUTHORIZED PERSONS FUNCTIONS ============
     async function loadAuthorizedPersons() {
         try {
             const response = await fetch('/auth/persons');
@@ -624,12 +943,12 @@ document.addEventListener('DOMContentLoaded', function() {
         let html = '';
         persons.forEach(person => {
             html += `
-                <div class="person-item">
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px; background: rgba(255,255,255,0.05); border-radius: 8px; margin-bottom: 8px;">
                     <div>
-                        <strong>${person.name}</strong><br>
-                        <small>Added: ${person.added_date}</small>
+                        <strong style="color: white;">${person.name}</strong><br>
+                        <small style="color: #adb5bd;">Added: ${person.added_date}</small>
                     </div>
-                    <button onclick="removePerson('${person.id}')">
+                    <button onclick="removePerson('${person.id}')" style="background: rgba(249, 65, 68, 0.2); border: 1px solid #f94144; color: #f94144; padding: 5px 10px; border-radius: 5px; cursor: pointer;">
                         <i class="fas fa-trash"></i> Remove
                     </button>
                 </div>
@@ -790,12 +1109,6 @@ document.addEventListener('DOMContentLoaded', function() {
                         Confidence: ${data.confidence.toFixed(1)}%
                     </div>
                 `;
-                
-                // Update face result on page 3 if exists
-                if (faceResult) {
-                    faceResult.textContent = `✅ Authorized: ${data.person_name}`;
-                    faceResult.style.color = '#4cc9f0';
-                }
             } else if (data.face_detected) {
                 if (data.confidence) {
                     verificationResult.innerHTML = `
@@ -813,10 +1126,6 @@ document.addEventListener('DOMContentLoaded', function() {
                         </div>
                     `;
                 }
-                if (faceResult) {
-                    faceResult.textContent = '❌ Unauthorized Face';
-                    faceResult.style.color = '#f94144';
-                }
             } else {
                 verificationResult.innerHTML = `
                     <div style="background: #f8d7da; color: #721c24; padding: 10px; border-radius: 5px;">
@@ -824,10 +1133,6 @@ document.addEventListener('DOMContentLoaded', function() {
                         Please position your face clearly.
                     </div>
                 `;
-                if (faceResult) {
-                    faceResult.textContent = '❌ No Face Detected';
-                    faceResult.style.color = '#f94144';
-                }
             }
         } catch (error) {
             verificationResult.innerHTML = `<p style="color: #dc3545;">Error during verification</p>`;
@@ -854,15 +1159,57 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function displayAllResults() {
+        const isVoiceSpoofed = appState.audioResult?.result === 'SPOOFED';
+        
+        // Display audio results
         if (appState.audioResult) {
             displayAudioResult(appState.audioResult);
+        } else {
+            if (voiceResult) {
+                voiceResult.textContent = 'Pending';
+                voiceResult.style.color = '#adb5bd';
+            }
+            if (voiceConfidence) voiceConfidence.textContent = '';
+            if (attackBadge) attackBadge.style.display = 'none';
         }
 
+        // If voice is SPOOFED, show appropriate messages and decision card
+        if (isVoiceSpoofed) {
+            if (faceResult) {
+                faceResult.textContent = '⏭️ SKIPPED (Voice Spoofed)';
+                faceResult.style.color = '#adb5bd';
+            }
+            if (objectResult) {
+                objectResult.textContent = '⏭️ SKIPPED (Voice Spoofed)';
+                objectResult.style.color = '#adb5bd';
+            }
+            if (identityResult) {
+                identityResult.textContent = '⏭️ SKIPPED (Voice Spoofed)';
+                identityResult.style.color = '#adb5bd';
+            }
+            if (faceDetails) faceDetails.textContent = '';
+            if (objectList) objectList.innerHTML = '';
+            if (identityConfidence) identityConfidence.textContent = '';
+            if (highRiskAlert) highRiskAlert.style.display = 'none';
+            if (imagePreviewContainer) imagePreviewContainer.style.display = 'none';
+            
+            // Show decision card automatically for spoofed
+            if (decisionCard) {
+                decisionCard.style.display = 'flex';
+                decisionCard.className = 'decision-card denied';
+                if (decisionIcon) decisionIcon.innerHTML = '<i class="fas fa-times-circle"></i>';
+                if (decisionTitle) decisionTitle.textContent = 'ACCESS DENIED';
+                if (decisionMessage) decisionMessage.textContent = 'Authentication failed - Voice spoofing detected!';
+            }
+            return;
+        }
+
+        // Display face results
         if (appState.faceResult && faceResult) {
             if (appState.faceResult.face_detected) {
-                faceResult.textContent = `✅ Face Detected (${appState.faceResult.num_faces})`;
+                faceResult.textContent = `✅ Face Detected (${appState.faceResult.num_faces || 1})`;
                 faceResult.style.color = '#4cc9f0';
-                if (appState.faceResult.faces && appState.faceResult.faces.length > 0 && faceDetails) {
+                if (appState.faceResult.faces?.length > 0 && faceDetails) {
                     const face = appState.faceResult.faces[0];
                     faceDetails.textContent = `Position: (${face.x}, ${face.y}) Size: ${face.width}x${face.height}`;
                 }
@@ -870,17 +1217,21 @@ document.addEventListener('DOMContentLoaded', function() {
                 faceResult.textContent = '❌ No Face Detected';
                 faceResult.style.color = '#f94144';
             }
+        } else if (faceResult) {
+            faceResult.textContent = 'Pending';
+            faceResult.style.color = '#adb5bd';
+            if (faceDetails) faceDetails.textContent = '';
         }
 
+        // Display object results
         if (appState.objectResult && objectResult) {
-            if (appState.objectResult.detections && appState.objectResult.detections.length) {
+            if (appState.objectResult.detections?.length > 0) {
                 objectResult.textContent = `⚠️ ${appState.objectResult.count} Objects Detected`;
                 objectResult.style.color = appState.objectResult.high_risk_detected ? '#f94144' : '#4cc9f0';
                 
                 let list = '';
                 appState.objectResult.detections.forEach(det => {
-                    const risk = det.is_high_risk ? '⚠️' : '✅';
-                    list += `<div>${risk} ${det.class} (${(det.confidence*100).toFixed(1)}%)</div>`;
+                    list += `<div>${det.is_high_risk ? '⚠️' : '✅'} ${det.class} (${(det.confidence*100).toFixed(1)}%)</div>`;
                 });
                 if (objectList) objectList.innerHTML = list;
                 
@@ -891,38 +1242,63 @@ document.addEventListener('DOMContentLoaded', function() {
             } else {
                 objectResult.textContent = '✅ No Objects Detected';
                 objectResult.style.color = '#4cc9f0';
+                if (objectList) objectList.innerHTML = '';
+                if (highRiskAlert) highRiskAlert.style.display = 'none';
             }
+        } else if (objectResult) {
+            objectResult.textContent = 'Pending';
+            objectResult.style.color = '#adb5bd';
+            if (objectList) objectList.innerHTML = '';
+            if (highRiskAlert) highRiskAlert.style.display = 'none';
         }
 
+        // Display identity results
+        if (appState.identityResult && identityResult) {
+            if (appState.identityResult.verified) {
+                identityResult.textContent = `✅ Verified: ${appState.identityResult.person_name}`;
+                identityResult.style.color = '#4cc9f0';
+                if (identityConfidence) {
+                    identityConfidence.textContent = `Confidence: ${appState.identityResult.confidence.toFixed(1)}%`;
+                }
+            } else if (appState.identityResult.face_detected) {
+                identityResult.textContent = '❌ Not Authorized';
+                identityResult.style.color = '#f94144';
+                if (appState.identityResult.confidence) {
+                    identityConfidence.textContent = `Confidence: ${appState.identityResult.confidence.toFixed(1)}%`;
+                }
+            } else {
+                identityResult.textContent = '❌ No Face Detected';
+                identityResult.style.color = '#f94144';
+                if (identityConfidence) identityConfidence.textContent = '';
+            }
+        } else if (identityResult) {
+            identityResult.textContent = 'Pending';
+            identityResult.style.color = '#adb5bd';
+            if (identityConfidence) identityConfidence.textContent = '';
+        }
+
+        // Display captured image only if exists
         if (appState.capturedImage && resultImage && imagePreviewContainer) {
             const url = URL.createObjectURL(appState.capturedImage);
             resultImage.src = url;
             imagePreviewContainer.style.display = 'block';
+        } else if (imagePreviewContainer) {
+            imagePreviewContainer.style.display = 'none';
         }
-
-        const allChecksPass = 
-            appState.audioResult?.result === 'REAL' &&
-            (!checkFace || !checkFace.checked || appState.faceResult?.face_detected) &&
-            (!checkObjects || !checkObjects.checked || !appState.objectResult?.high_risk_detected);
-
-        if (authenticateCheck) authenticateCheck.disabled = !allChecksPass;
     }
 
     // ============ AUTHENTICATION ============
-    if (authenticateCheck) {
-        authenticateCheck.addEventListener('change', function() {
-            if (authenticateBtn) authenticateBtn.disabled = !this.checked;
-        });
-    }
-
     if (authenticateBtn) {
         authenticateBtn.addEventListener('click', function() {
-            const allChecksPass = 
-                appState.audioResult?.result === 'REAL' &&
-                (!checkFace || !checkFace.checked || appState.faceResult?.face_detected) &&
-                (!checkObjects || !checkObjects.checked || !appState.objectResult?.high_risk_detected);
+            const audioPass = !appState.audioResult || appState.audioResult?.result === 'REAL';
+            const facePass = !checkFace || !checkFace.checked || appState.faceResult?.face_detected;
+            const objectPass = !checkObjects || !checkObjects.checked || !appState.objectResult?.high_risk_detected;
+            const identityPass = !checkIdentity || !checkIdentity.checked || appState.identityResult?.verified;
+            
+            const allChecksPass = audioPass && facePass && objectPass && identityPass;
+            const isVoiceSpoofed = appState.audioResult?.result === 'SPOOFED';
 
-            if (allChecksPass && authenticateCheck && authenticateCheck.checked) {
+            if (allChecksPass) {
                 if (decisionCard) {
                     decisionCard.style.display = 'flex';
                     decisionCard.className = 'decision-card granted';
@@ -931,7 +1307,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (decisionTitle) decisionTitle.textContent = 'ACCESS GRANTED';
                 if (decisionMessage) decisionMessage.textContent = 'Authentication successful - All checks passed';
                 
-                console.log('✅ Authentication granted at', new Date().toISOString());
+                // Log the GRANTED attempt
+                addAuthenticationLog(appState, 'GRANTED');
+                
             } else {
                 if (decisionCard) {
                     decisionCard.style.display = 'flex';
@@ -939,7 +1317,24 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
                 if (decisionIcon) decisionIcon.innerHTML = '<i class="fas fa-times-circle"></i>';
                 if (decisionTitle) decisionTitle.textContent = 'ACCESS DENIED';
-                if (decisionMessage) decisionMessage.textContent = 'Authentication failed - Conditions not met';
+                
+                // Determine the reason for denial
+                if (isVoiceSpoofed) {
+                    decisionMessage.textContent = 'Authentication failed - Voice spoofing detected!';
+                } else if (!audioPass) {
+                    decisionMessage.textContent = 'Authentication failed - Voice authentication failed';
+                } else if (!facePass) {
+                    decisionMessage.textContent = 'Authentication failed - Face not detected';
+                } else if (!objectPass) {
+                    decisionMessage.textContent = 'Authentication failed - High-risk objects detected';
+                } else if (!identityPass) {
+                    decisionMessage.textContent = 'Authentication failed - Identity verification failed';
+                } else {
+                    decisionMessage.textContent = 'Authentication failed - Conditions not met';
+                }
+                
+                // Log the DENIED attempt
+                addAuthenticationLog(appState, 'DENIED');
             }
         });
     }
@@ -952,11 +1347,14 @@ document.addEventListener('DOMContentLoaded', function() {
             capturedImage: null,
             faceResult: null,
             objectResult: null,
+            identityResult: null,
             audioFile: null,
             recordedBlob: null
         };
 
         goToPage(1);
+        
+        // Reset all UI elements
         if (filePreview) filePreview.style.display = 'none';
         if (recordPreview) recordPreview.style.display = 'none';
         if (analyzeAudioBtn) analyzeAudioBtn.disabled = true;
@@ -964,18 +1362,46 @@ document.addEventListener('DOMContentLoaded', function() {
         if (imagePreview) imagePreview.style.display = 'none';
         if (analysisOptions) analysisOptions.style.display = 'none';
         if (decisionCard) decisionCard.style.display = 'none';
-        if (authenticateCheck) {
-            authenticateCheck.checked = false;
-            authenticateCheck.disabled = true;
+        
+        // Reset result displays
+        if (voiceResult) {
+            voiceResult.textContent = 'Pending';
+            voiceResult.style.color = '#adb5bd';
         }
-        if (authenticateBtn) authenticateBtn.disabled = true;
+        if (voiceConfidence) voiceConfidence.textContent = '';
+        if (attackBadge) attackBadge.style.display = 'none';
+        
+        if (faceResult) {
+            faceResult.textContent = 'Pending';
+            faceResult.style.color = '#adb5bd';
+        }
+        if (faceDetails) faceDetails.textContent = '';
+        
+        if (objectResult) {
+            objectResult.textContent = 'Pending';
+            objectResult.style.color = '#adb5bd';
+        }
+        if (objectList) objectList.innerHTML = '';
+        if (highRiskAlert) highRiskAlert.style.display = 'none';
+        
+        if (identityResult) {
+            identityResult.textContent = 'Pending';
+            identityResult.style.color = '#adb5bd';
+        }
+        if (identityConfidence) identityConfidence.textContent = '';
+        
+        if (analysisProgress) analysisProgress.style.display = 'none';
+        if (previewResults) previewResults.style.display = 'none';
+        if (proceedBtn) proceedBtn.style.display = 'none';
 
         if (checkFace) checkFace.checked = true;
         if (checkObjects) checkObjects.checked = true;
+        if (checkIdentity) checkIdentity.checked = true;
 
         if (cameraStream) stopCamera();
-
-        console.log('🔄 Process restarted');
+        if (fileInput) fileInput.value = '';
+        
+        console.log('🔄 Process restarted - All state cleared');
     };
 
     window.playCurrentAudio = function() {
@@ -986,17 +1412,65 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     };
 
-    // ============ DEBUG ============
-    console.log("✅ Recording functions available:", {
-        startRecording: typeof window.startRecording === 'function',
-        stopRecording: typeof window.stopRecording === 'function',
-        playRecording: typeof window.playRecording === 'function'
-    });
+    // ============ ADMIN LOGIN FUNCTIONS ============
+    window.adminLogin = function() {
+        const username = document.getElementById('adminUsername').value;
+        const password = document.getElementById('adminPassword').value;
+        const errorDiv = document.getElementById('adminLoginError');
+        
+        if (username === 'admin' && password === 'admin123') {
+            document.getElementById('adminLoginSection').style.display = 'none';
+            document.getElementById('adminDashboard').style.display = 'block';
+            if (errorDiv) errorDiv.style.display = 'none';
+            displayAuthLogs();
+        } else {
+            if (errorDiv) errorDiv.style.display = 'block';
+        }
+    };
+
+    window.adminLogout = function() {
+        document.getElementById('adminLoginSection').style.display = 'block';
+        document.getElementById('adminDashboard').style.display = 'none';
+        
+        const usernameField = document.getElementById('adminUsername');
+        const passwordField = document.getElementById('adminPassword');
+        if (usernameField) usernameField.value = '';
+        if (passwordField) passwordField.value = '';
+    };
+
+    window.switchAdminTab = function(tab) {
+        document.querySelectorAll('.admin-tab').forEach(btn => btn.classList.remove('active'));
+        document.querySelectorAll('.admin-tab-content').forEach(content => content.classList.remove('active'));
+        
+        if (tab === 'persons') {
+            document.querySelectorAll('.admin-tab')[0].classList.add('active');
+            document.getElementById('tabPersons').classList.add('active');
+        } else {
+            document.querySelectorAll('.admin-tab')[1].classList.add('active');
+            document.getElementById('tabLogs').classList.add('active');
+            displayAuthLogs();
+        }
+    };
+
+    window.exportLogs = function() {
+        let csv = 'Timestamp,User,Voice Status,Attack Type,Face Status,Objects Status,Objects Count,Identity Status,Identity Confidence,Final Decision\n';
+        
+        authLogs.forEach(log => {
+            csv += `"${log.timestamp}","${log.user}","${log.voiceStatus}","${log.attackType}","${log.faceStatus}","${log.objectsStatus}",${log.objectsCount},"${log.identityStatus}","${log.identityConfidence}","${log.finalDecision}"\n`;
+        });
+        
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `auth-logs-${new Date().toISOString().slice(0,10)}.csv`;
+        a.click();
+    };
 
     // ============ LOAD AUTHORIZED PERSONS ============
     loadAuthorizedPersons();
 
     // ============ INITIALIZE ============
-    console.log('🎧 VoiceSecure initialized');
+    console.log('🎧 VoiceSecure initialized with single-camera for all analyses');
     goToPage(1);
 });
